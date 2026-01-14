@@ -5,6 +5,7 @@ import gleam/int
 import gleam/io
 import gleam/list
 import gleam/option.{None, Some}
+import gleam/order
 import gleam/string
 import gleam/time/duration
 import gleam_community/maths
@@ -165,6 +166,26 @@ fn update_loading(
   }
 }
 
+/// Given game state and make AI decide how to move
+fn ai_update(model: Model, ctx: tiramisu.Context) -> Model {
+  // Always use right side
+
+  let delta_seconds = duration.to_seconds(ctx.delta_time)
+  case float.compare(model.ball_pos.y, model.right_paddle_y) {
+    order.Gt -> {
+      let right_paddle_y = model.right_paddle_y +. move_speed *. delta_seconds
+      Model(..model, right_paddle_y:)
+    }
+    order.Lt -> {
+      let right_paddle_y = model.right_paddle_y -. move_speed *. delta_seconds
+      Model(..model, right_paddle_y:)
+    }
+    order.Eq -> {
+      model
+    }
+  }
+}
+
 fn update_match(
   model: Model,
   msg: Msg,
@@ -249,13 +270,14 @@ fn update_match(
         |> list.map(effect.dispatch)
         |> effect.batch
 
+      let model = ai_update(model, ctx)
       let new_time = model.time +. delta_seconds
       #(
         Model(
           ..model,
           time: new_time,
           left_paddle_y:,
-          right_paddle_y:,
+          // right_paddle_y:,
           ball_pos:,
         ),
         effects,
