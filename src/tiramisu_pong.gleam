@@ -37,6 +37,8 @@ const move_speed = 200.0
 
 const init_ball_move_speed = 80.0
 
+const max_ball_speed = 400.0
+
 const ball_radius = 15.0
 
 pub type GameState {
@@ -82,6 +84,18 @@ fn canvas_size() -> vec2.Vec2(Float) {
 
 fn paddle_bound() -> #(Float, Float) {
   #(canvas_height /. -2.0, canvas_height /. 2.0)
+}
+
+fn clamp_ball_speed(ball_vec: vec2.Vec2(Float)) -> vec2.Vec2(Float) {
+  let assert Ok(speed) =
+    float.square_root(ball_vec.x *. ball_vec.x +. ball_vec.y *. ball_vec.y)
+  case speed >. max_ball_speed {
+    True -> {
+      let scale = max_ball_speed /. speed
+      vec2.Vec2(ball_vec.x *. scale, ball_vec.y *. scale)
+    }
+    False -> ball_vec
+  }
 }
 
 pub fn main() -> Nil {
@@ -131,7 +145,7 @@ fn update(
     Menu -> update_menu(model, msg, ctx)
     Match -> update_match(model, msg, ctx)
     Loading -> update_loading(model, msg, ctx)
-    End(_) -> #(model, effect.none(), None)
+    End(_) -> update_end(model, msg, ctx)
   }
 }
 
@@ -209,21 +223,6 @@ fn update_match(
       }
       let left_paddle_y =
         float.clamp(left_paddle_y, paddle_bound_min, paddle_bound_max)
-      // Update right
-      let right_paddle_y = model.right_paddle_y
-      let right_paddle_y = case input.is_key_pressed(ctx.input, input.ArrowUp) {
-        True -> right_paddle_y +. move_speed *. delta_seconds
-        False -> right_paddle_y
-      }
-      let right_paddle_y = case
-        input.is_key_pressed(ctx.input, input.ArrowDown)
-      {
-        True -> right_paddle_y -. move_speed *. delta_seconds
-        False -> right_paddle_y
-      }
-      let right_paddle_y =
-        float.clamp(right_paddle_y, paddle_bound_min, paddle_bound_max)
-
       let ball_pos =
         model.ball_vec
         |> vec2f.scale(delta_seconds)
@@ -235,7 +234,7 @@ fn update_match(
         && model.ball_vec.x <. 0.0
       let right_collide =
         float.absolute_value(ball_pos.x -. right_paddle_x) <=. ball_radius
-        && float.absolute_value(ball_pos.y -. right_paddle_y)
+        && float.absolute_value(ball_pos.y -. model.right_paddle_y)
         <=. paddle_length /. 2.0
         && model.ball_vec.x >. 0.0
       let collide_msg = case left_collide, right_collide {
@@ -292,7 +291,8 @@ fn update_match(
           || { msg == RightPaddleCollide && ball_vec.x <. 0.0 },
         #(model, effect.none(), None),
       )
-      let ball_vec = vec2.Vec2(ball_vec.x *. -1.1, ball_vec.y)
+      let ball_vec =
+        vec2.Vec2(ball_vec.x *. -1.1, ball_vec.y) |> clamp_ball_speed
       let ball_pos =
         ball_vec |> vec2f.scale(delta_seconds) |> vec2f.add(model.ball_pos)
 
@@ -305,7 +305,8 @@ fn update_match(
           || { msg == DownWallCollide && ball_vec.y <. 0.0 },
         #(model, effect.none(), None),
       )
-      let ball_vec = vec2.Vec2(ball_vec.x, ball_vec.y *. -1.1)
+      let ball_vec =
+        vec2.Vec2(ball_vec.x, ball_vec.y *. -1.1) |> clamp_ball_speed
       let ball_pos =
         ball_vec |> vec2f.scale(delta_seconds) |> vec2f.add(model.ball_pos)
 
@@ -355,6 +356,41 @@ fn update_menu(
   }
 }
 
+fn update_end(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(a)) {
+  case msg {
+    Tick -> {
+      case input.is_key_just_pressed(ctx.input, input.Enter) {
+        True -> {
+          // Reset ball with random direction
+          let tau = 2.0 *. maths.pi()
+          let angle = float.random() *. tau
+          let x = init_ball_move_speed *. maths.cos(angle)
+          let y = init_ball_move_speed *. maths.sin(angle)
+
+          #(
+            Model(
+              ..model,
+              state: Match,
+              left_paddle_y: 0.0,
+              right_paddle_y: 0.0,
+              ball_pos: vec2.Vec2(0.0, 0.0),
+              ball_vec: vec2.Vec2(x, y),
+            ),
+            effect.dispatch(Tick),
+            None,
+          )
+        }
+        False -> #(model, effect.dispatch(Tick), None)
+      }
+    }
+    _ -> #(model, effect.none(), None)
+  }
+}
+
 fn view(model: Model, ctx: tiramisu.Context) -> scene.Node {
   let cam =
     camera.camera_2d(size: vec2.Vec2(
@@ -378,8 +414,17 @@ fn view(model: Model, ctx: tiramisu.Context) -> scene.Node {
 fn view_end(model: Model, cam: camera.Camera) -> scene.Node {
   let assert End(winner) = model.state
   let assert Some(font) = model.font
-  let text_mesh =
-    create_flat_text(winner <> " player win!", font, -180.0, 0.0, 0.0, 0x00d4ff)
+  let winner_text =
+    create_flat_text(winner <> " player win!", font, -180.0, 30.0, 0.0, 0x00d4ff)
+  let restart_text =
+    create_flat_text(
+      "Press Enter to play again",
+      font,
+      -220.0,
+      -30.0,
+      0.0,
+      0x00d4ff,
+    )
 
   scene.empty(id: "Scene", transform: transform.identity, children: [
     scene.camera(
@@ -398,7 +443,8 @@ fn view_end(model: Model, cam: camera.Camera) -> scene.Node {
       },
       transform: transform.identity,
     ),
-    text_mesh,
+    winner_text,
+    restart_text,
   ])
 }
 
