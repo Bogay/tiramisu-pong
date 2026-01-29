@@ -1,7 +1,7 @@
 /// View functions for rendering game scenes
-
 import gleam/float
 import gleam/int
+import gleam/list
 import gleam/option.{None, Some}
 import tiramisu
 import tiramisu/camera
@@ -22,80 +22,56 @@ pub fn view(model: Model, ctx: tiramisu.Context) -> scene.Node {
       float.round(ctx.canvas_size.y),
     ))
   case model.state {
-    Menu -> {
-      view_menu(model, cam)
-    }
+    Menu -> view_menu(model, cam)
     Match -> view_match(model, cam)
-    Loading -> {
+    Loading ->
       scene.empty(id: "Scene", transform: transform.identity, children: [])
-    }
-    End(_) -> {
-      view_end(model, cam)
-    }
+    End(_) -> view_end(model, cam)
   }
+}
+
+/// Create a scene with standard camera and ambient light setup
+fn scene_with_children(
+  cam: camera.Camera,
+  children: List(scene.Node),
+) -> scene.Node {
+  let assert Ok(ambient) =
+    light.ambient(color: config.color_light, intensity: 1.0)
+  let base_children = [
+    scene.camera(
+      id: "camera",
+      camera: cam,
+      transform: transform.at(position: vec3.Vec3(0.0, 0.0, 20.0)),
+      active: True,
+      viewport: None,
+      postprocessing: None,
+    ),
+    scene.light(id: "ambient", light: ambient, transform: transform.identity),
+  ]
+  scene.empty(
+    id: "Scene",
+    transform: transform.identity,
+    children: list.append(base_children, children),
+  )
 }
 
 fn view_end(model: Model, cam: camera.Camera) -> scene.Node {
   let assert End(winner) = model.state
   let assert Some(font) = model.font
   let winner_text =
-    create_flat_text(winner <> " player win!", font, -180.0, 30.0, 0.0, 0x00d4ff)
+    create_flat_text(winner <> " player win!", font, -180.0, 30.0, 0.0)
   let restart_text =
-    create_flat_text(
-      "Press Enter to play again",
-      font,
-      -220.0,
-      -30.0,
-      0.0,
-      0x00d4ff,
-    )
+    create_flat_text("Press Enter to play again", font, -220.0, -30.0, 0.0)
 
-  scene.empty(id: "Scene", transform: transform.identity, children: [
-    scene.camera(
-      id: "camera",
-      camera: cam,
-      transform: transform.at(position: vec3.Vec3(0.0, 0.0, 20.0)),
-      active: True,
-      viewport: None,
-      postprocessing: None,
-    ),
-    scene.light(
-      id: "ambient",
-      light: {
-        let assert Ok(light) = light.ambient(color: 0xffffff, intensity: 1.0)
-        light
-      },
-      transform: transform.identity,
-    ),
-    winner_text,
-    restart_text,
-  ])
+  scene_with_children(cam, [winner_text, restart_text])
 }
 
 fn view_menu(model: Model, cam: camera.Camera) -> scene.Node {
   let assert Some(font) = model.font
-
   let text_mesh =
-    create_flat_text("Press Enter to start", font, -180.0, 0.0, 0.0, 0x00d4ff)
-  scene.empty(id: "Scene", transform: transform.identity, children: [
-    scene.camera(
-      id: "camera",
-      camera: cam,
-      transform: transform.at(position: vec3.Vec3(0.0, 0.0, 20.0)),
-      active: True,
-      viewport: None,
-      postprocessing: None,
-    ),
-    scene.light(
-      id: "ambient",
-      light: {
-        let assert Ok(light) = light.ambient(color: 0xffffff, intensity: 1.0)
-        light
-      },
-      transform: transform.identity,
-    ),
-    text_mesh,
-  ])
+    create_flat_text("Press Enter to start", font, -180.0, 0.0, 0.0)
+
+  scene_with_children(cam, [text_mesh])
 }
 
 fn view_match(model: Model, cam: camera.Camera) -> scene.Node {
@@ -109,13 +85,12 @@ fn view_match(model: Model, cam: camera.Camera) -> scene.Node {
       -50.0,
       config.canvas_height /. 2.0 -. 50.0,
       0.0,
-      0x00d4ff,
     )
   let assert Ok(paddle_geom) =
     geometry.plane(size: vec2.Vec2(10.0, config.paddle_length))
   let assert Ok(paddle_mat) =
     material.basic(
-      color: 0xff0066,
+      color: config.color_paddle,
       transparent: False,
       opacity: 1.0,
       map: None,
@@ -126,7 +101,7 @@ fn view_match(model: Model, cam: camera.Camera) -> scene.Node {
   let assert Ok(ball_geom) = geometry.circle(config.ball_radius, 64)
   let assert Ok(ball_mat) =
     material.basic(
-      color: 0x11ee33,
+      color: config.color_ball,
       transparent: False,
       opacity: 1.0,
       map: None,
@@ -138,23 +113,7 @@ fn view_match(model: Model, cam: camera.Camera) -> scene.Node {
   let ball_transform =
     transform.at(position: vec3.Vec3(model.ball_pos.x, model.ball_pos.y, 0.0))
 
-  scene.empty(id: "Scene", transform: transform.identity, children: [
-    scene.camera(
-      id: "camera",
-      camera: cam,
-      transform: transform.at(position: vec3.Vec3(0.0, 0.0, 20.0)),
-      active: True,
-      viewport: None,
-      postprocessing: None,
-    ),
-    scene.light(
-      id: "ambient",
-      light: {
-        let assert Ok(light) = light.ambient(color: 0xffffff, intensity: 1.0)
-        light
-      },
-      transform: transform.identity,
-    ),
+  scene_with_children(cam, [
     scene.mesh(
       id: "ball",
       geometry: ball_geom,
@@ -196,7 +155,6 @@ fn create_flat_text(
   x: Float,
   y: Float,
   rotation: Float,
-  color: Int,
 ) -> scene.Node {
   let assert Ok(text_geom) =
     geometry.text(
@@ -214,7 +172,7 @@ fn create_flat_text(
     )
 
   let assert Ok(mat) =
-    material.new() |> material.with_color(color) |> material.build
+    material.new() |> material.with_color(config.color_text) |> material.build
 
   scene.mesh(
     id: "text_flat_" <> text,

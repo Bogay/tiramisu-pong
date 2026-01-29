@@ -1,5 +1,4 @@
 /// Update functions for game state transitions
-
 import gleam/bool
 import gleam/float
 import gleam/io
@@ -8,7 +7,6 @@ import gleam/option.{None, Some}
 import gleam/order
 import gleam/string
 import gleam/time/duration
-import gleam_community/maths
 import tiramisu
 import tiramisu/background
 import tiramisu/effect.{type Effect}
@@ -45,7 +43,7 @@ fn update_loading(
       let bg_effect =
         background.set(
           ctx.scene,
-          background.Color(0x1a1a2e),
+          background.Color(config.color_background),
           BackgroundSet,
           BackgroundSet,
         )
@@ -73,11 +71,13 @@ fn ai_update(model: Model, ctx: tiramisu.Context) -> Model {
   let delta_seconds = duration.to_seconds(ctx.delta_time)
   case float.compare(model.ball_pos.y, model.right_paddle_y) {
     order.Gt -> {
-      let right_paddle_y = model.right_paddle_y +. config.move_speed *. delta_seconds
+      let right_paddle_y =
+        model.right_paddle_y +. config.move_speed *. delta_seconds
       Model(..model, right_paddle_y:)
     }
     order.Lt -> {
-      let right_paddle_y = model.right_paddle_y -. config.move_speed *. delta_seconds
+      let right_paddle_y =
+        model.right_paddle_y -. config.move_speed *. delta_seconds
       Model(..model, right_paddle_y:)
     }
     order.Eq -> {
@@ -126,12 +126,14 @@ fn update_match(
         |> vec2f.scale(delta_seconds)
         |> vec2f.add(model.ball_pos)
       let left_collide =
-        float.absolute_value(ball_pos.x -. config.left_paddle_x) <=. config.ball_radius
+        float.absolute_value(ball_pos.x -. config.left_paddle_x)
+        <=. config.ball_radius
         && float.absolute_value(ball_pos.y -. left_paddle_y)
         <=. config.paddle_length /. 2.0
         && model.ball_vec.x <. 0.0
       let right_collide =
-        float.absolute_value(ball_pos.x -. config.right_paddle_x) <=. config.ball_radius
+        float.absolute_value(ball_pos.x -. config.right_paddle_x)
+        <=. config.ball_radius
         && float.absolute_value(ball_pos.y -. model.right_paddle_y)
         <=. config.paddle_length /. 2.0
         && model.ball_vec.x >. 0.0
@@ -263,12 +265,6 @@ fn update_end(
     Tick -> {
       case input.is_key_just_pressed(ctx.input, input.Enter) {
         True -> {
-          // Reset ball with random direction
-          let tau = 2.0 *. maths.pi()
-          let angle = float.random() *. tau
-          let x = config.init_ball_move_speed *. maths.cos(angle)
-          let y = config.init_ball_move_speed *. maths.sin(angle)
-
           #(
             Model(
               ..model,
@@ -276,7 +272,7 @@ fn update_end(
               left_paddle_y: 0.0,
               right_paddle_y: 0.0,
               ball_pos: vec2.Vec2(0.0, 0.0),
-              ball_vec: vec2.Vec2(x, y),
+              ball_vec: config.random_ball_velocity(),
             ),
             effect.dispatch(Tick),
             None,

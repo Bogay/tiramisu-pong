@@ -1,5 +1,4 @@
 /// Game state types
-
 import gleam/option
 import tiramisu/geometry
 import vec/vec2

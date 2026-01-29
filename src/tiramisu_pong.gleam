@@ -1,13 +1,12 @@
 /// 2D Pong Game - Entry point
-
-import gleam/float
 import gleam/option.{None}
-import gleam_community/maths
 import tiramisu
 import tiramisu/effect.{type Effect}
 import tiramisu/geometry
 import tiramisu_pong/config
-import tiramisu_pong/model.{type Model, type Msg, FontLoadError, FontLoaded, Loading, Model}
+import tiramisu_pong/model.{
+  type Model, type Msg, FontLoadError, FontLoaded, Loading, Model,
+}
 import tiramisu_pong/update
 import tiramisu_pong/view
 import vec/vec2
@@ -28,11 +27,6 @@ fn init(_ctx: tiramisu.Context) -> #(Model, Effect(Msg), option.Option(_)) {
       FontLoadError,
     )
 
-  let tau = 2.0 *. maths.pi()
-  let angle = float.random() *. tau
-  let x = config.init_ball_move_speed *. maths.cos(angle)
-  let y = config.init_ball_move_speed *. maths.sin(angle)
-
   #(
     Model(
       state: Loading,
@@ -40,7 +34,7 @@ fn init(_ctx: tiramisu.Context) -> #(Model, Effect(Msg), option.Option(_)) {
       left_paddle_y: 0.0,
       right_paddle_y: 0.0,
       ball_pos: vec2.Vec2(0.0, 0.0),
-      ball_vec: vec2.Vec2(x, y),
+      ball_vec: config.random_ball_velocity(),
       left_score: 0,
       right_score: 0,
       font: None,
