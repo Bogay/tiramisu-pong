@@ -1,0 +1,290 @@
+/// Update functions for game state transitions
+
+import gleam/bool
+import gleam/float
+import gleam/io
+import gleam/list
+import gleam/option.{None, Some}
+import gleam/order
+import gleam/string
+import gleam/time/duration
+import gleam_community/maths
+import tiramisu
+import tiramisu/background
+import tiramisu/effect.{type Effect}
+import tiramisu/input
+import tiramisu_pong/config
+import tiramisu_pong/model.{
+  type Model, type Msg, BackgroundSet, DownWallCollide, End, FontLoadError,
+  FontLoaded, LeftPaddleCollide, LeftWallCollide, Loading, Match, Menu, Model,
+  RightPaddleCollide, RightWallCollide, Tick, UpWallCollide,
+}
+import vec/vec2
+import vec/vec2f
+
+pub fn update(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(_)) {
+  case model.state {
+    Menu -> update_menu(model, msg, ctx)
+    Match -> update_match(model, msg, ctx)
+    Loading -> update_loading(model, msg, ctx)
+    End(_) -> update_end(model, msg, ctx)
+  }
+}
+
+fn update_loading(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(a)) {
+  case msg {
+    FontLoaded(font) -> {
+      let bg_effect =
+        background.set(
+          ctx.scene,
+          background.Color(0x1a1a2e),
+          BackgroundSet,
+          BackgroundSet,
+        )
+      #(
+        Model(..model, font: Some(font), state: Menu),
+        effect.batch([bg_effect, effect.dispatch(Tick)]),
+        None,
+      )
+    }
+    FontLoadError -> {
+      io.println("Failed to load font")
+      #(model, effect.none(), None)
+    }
+    _ -> {
+      io.println("Unhandled msg")
+      #(model, effect.none(), None)
+    }
+  }
+}
+
+/// Given game state and make AI decide how to move
+fn ai_update(model: Model, ctx: tiramisu.Context) -> Model {
+  // Always use right side
+
+  let delta_seconds = duration.to_seconds(ctx.delta_time)
+  case float.compare(model.ball_pos.y, model.right_paddle_y) {
+    order.Gt -> {
+      let right_paddle_y = model.right_paddle_y +. config.move_speed *. delta_seconds
+      Model(..model, right_paddle_y:)
+    }
+    order.Lt -> {
+      let right_paddle_y = model.right_paddle_y -. config.move_speed *. delta_seconds
+      Model(..model, right_paddle_y:)
+    }
+    order.Eq -> {
+      model
+    }
+  }
+}
+
+fn clamp_ball_speed(ball_vec: vec2.Vec2(Float)) -> vec2.Vec2(Float) {
+  let assert Ok(speed) =
+    float.square_root(ball_vec.x *. ball_vec.x +. ball_vec.y *. ball_vec.y)
+  case speed >. config.max_ball_speed {
+    True -> {
+      let scale = config.max_ball_speed /. speed
+      vec2.Vec2(ball_vec.x *. scale, ball_vec.y *. scale)
+    }
+    False -> ball_vec
+  }
+}
+
+fn update_match(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(a)) {
+  let delta_seconds = duration.to_seconds(ctx.delta_time)
+
+  case msg {
+    Tick -> {
+      let #(paddle_bound_min, paddle_bound_max) = config.paddle_bound()
+
+      // Update left
+      let left_paddle_y = model.left_paddle_y
+      let left_paddle_y = case input.is_key_pressed(ctx.input, input.KeyW) {
+        True -> left_paddle_y +. config.move_speed *. delta_seconds
+        False -> left_paddle_y
+      }
+      let left_paddle_y = case input.is_key_pressed(ctx.input, input.KeyS) {
+        True -> left_paddle_y -. config.move_speed *. delta_seconds
+        False -> left_paddle_y
+      }
+      let left_paddle_y =
+        float.clamp(left_paddle_y, paddle_bound_min, paddle_bound_max)
+      let ball_pos =
+        model.ball_vec
+        |> vec2f.scale(delta_seconds)
+        |> vec2f.add(model.ball_pos)
+      let left_collide =
+        float.absolute_value(ball_pos.x -. config.left_paddle_x) <=. config.ball_radius
+        && float.absolute_value(ball_pos.y -. left_paddle_y)
+        <=. config.paddle_length /. 2.0
+        && model.ball_vec.x <. 0.0
+      let right_collide =
+        float.absolute_value(ball_pos.x -. config.right_paddle_x) <=. config.ball_radius
+        && float.absolute_value(ball_pos.y -. model.right_paddle_y)
+        <=. config.paddle_length /. 2.0
+        && model.ball_vec.x >. 0.0
+      let collide_msg = case left_collide, right_collide {
+        True, _ -> Some(LeftPaddleCollide)
+        _, True -> Some(RightPaddleCollide)
+        False, False -> None
+      }
+
+      // Up wall and down wall
+      let messages = list.append([Tick], option.values([collide_msg]))
+      let messages = case ball_pos.y <. config.canvas_height /. -2.0 {
+        True -> list.append(messages, [UpWallCollide])
+        False -> messages
+      }
+      let messages = case ball_pos.y >. config.canvas_height /. 2.0 {
+        True -> list.append(messages, [DownWallCollide])
+        False -> messages
+      }
+
+      // Left wall and right wall
+      let messages = case ball_pos.x <. config.canvas_width /. -2.0 {
+        True -> [LeftWallCollide]
+        False -> messages
+      }
+      let messages = case ball_pos.x >. config.canvas_width /. 2.0 {
+        True -> [RightWallCollide]
+        False -> messages
+      }
+
+      let effects =
+        messages
+        |> list.map(effect.dispatch)
+        |> effect.batch
+
+      let model = ai_update(model, ctx)
+      let new_time = model.time +. delta_seconds
+      #(
+        Model(
+          ..model,
+          time: new_time,
+          left_paddle_y:,
+          // right_paddle_y:,
+          ball_pos:,
+        ),
+        effects,
+        None,
+      )
+    }
+    BackgroundSet -> #(model, effect.none(), None)
+    LeftPaddleCollide | RightPaddleCollide -> {
+      let ball_vec = model.ball_vec
+      use <- bool.guard(
+        { msg == LeftPaddleCollide && ball_vec.x >. 0.0 }
+          || { msg == RightPaddleCollide && ball_vec.x <. 0.0 },
+        #(model, effect.none(), None),
+      )
+      let ball_vec =
+        vec2.Vec2(ball_vec.x *. -1.1, ball_vec.y) |> clamp_ball_speed
+      let ball_pos =
+        ball_vec |> vec2f.scale(delta_seconds) |> vec2f.add(model.ball_pos)
+
+      #(Model(..model, ball_vec:, ball_pos:), effect.none(), None)
+    }
+    UpWallCollide | DownWallCollide -> {
+      let ball_vec = model.ball_vec
+      use <- bool.guard(
+        { msg == UpWallCollide && ball_vec.y >. 0.0 }
+          || { msg == DownWallCollide && ball_vec.y <. 0.0 },
+        #(model, effect.none(), None),
+      )
+      let ball_vec =
+        vec2.Vec2(ball_vec.x, ball_vec.y *. -1.1) |> clamp_ball_speed
+      let ball_pos =
+        ball_vec |> vec2f.scale(delta_seconds) |> vec2f.add(model.ball_pos)
+
+      #(Model(..model, ball_vec:, ball_pos:), effect.none(), None)
+    }
+    LeftWallCollide -> {
+      #(
+        Model(..model, state: End("Right"), right_score: model.right_score + 1),
+        effect.none(),
+        None,
+      )
+    }
+    RightWallCollide -> {
+      #(
+        Model(..model, state: End("Left"), left_score: model.left_score + 1),
+        effect.none(),
+        None,
+      )
+    }
+    _ -> {
+      io.println("Unhandled msg")
+      #(model, effect.none(), None)
+    }
+  }
+}
+
+fn update_menu(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(_)) {
+  use <- bool.guard(Menu != model.state, #(model, effect.none(), None))
+
+  case msg {
+    Tick -> {
+      let state = case input.is_key_just_pressed(ctx.input, input.Enter) {
+        True -> Match
+        False -> Menu
+      }
+
+      #(Model(..model, state:), effect.dispatch(Tick), None)
+    }
+    _ -> {
+      io.println(string.inspect(msg))
+      #(model, effect.none(), None)
+    }
+  }
+}
+
+fn update_end(
+  model: Model,
+  msg: Msg,
+  ctx: tiramisu.Context,
+) -> #(Model, Effect(Msg), option.Option(a)) {
+  case msg {
+    Tick -> {
+      case input.is_key_just_pressed(ctx.input, input.Enter) {
+        True -> {
+          // Reset ball with random direction
+          let tau = 2.0 *. maths.pi()
+          let angle = float.random() *. tau
+          let x = config.init_ball_move_speed *. maths.cos(angle)
+          let y = config.init_ball_move_speed *. maths.sin(angle)
+
+          #(
+            Model(
+              ..model,
+              state: Match,
+              left_paddle_y: 0.0,
+              right_paddle_y: 0.0,
+              ball_pos: vec2.Vec2(0.0, 0.0),
+              ball_vec: vec2.Vec2(x, y),
+            ),
+            effect.dispatch(Tick),
+            None,
+          )
+        }
+        False -> #(model, effect.dispatch(Tick), None)
+      }
+    }
+    _ -> #(model, effect.none(), None)
+  }
+}
