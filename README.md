@@ -1,24 +1,35 @@
-# tiramisu_pong
+# tiramisu-pong
 
-[![Package Version](https://img.shields.io/hexpm/v/tiramisu_pong)](https://hex.pm/packages/tiramisu_pong)
-[![Hex Docs](https://img.shields.io/badge/hex-docs-ffaff3)](https://hexdocs.pm/tiramisu_pong/)
+A classic Pong game built with [Gleam](https://gleam.run) and the [Tiramisu](https://hexdocs.pm/tiramisu/) game engine.
+
+## Running
+
+Start the development server:
 
 ```sh
-gleam add tiramisu_pong@1
-```
-```gleam
-import tiramisu_pong
-
-pub fn main() -> Nil {
-  // TODO: An example of the project in use
-}
+gleam run -m lustre/dev start
 ```
 
-Further documentation can be found at <https://hexdocs.pm/tiramisu_pong>.
+Then open http://localhost:1234 in your browser.
+
+## Controls
+
+- **Left paddle**: W (up) / S (down)
+- **Right paddle**: AI-controlled
+- **Start game**: Enter
+- **Restart after game ends**: Enter
 
 ## Development
 
 ```sh
-gleam run   # Run the project
-gleam test  # Run the tests
+gleam build  # Build the project
+gleam test   # Run tests
 ```
+
+## Architecture
+
+The game follows the MVU (Model-View-Update) pattern via Tiramisu:
+
+- **Model**: Game state including paddle positions, ball physics, scores
+- **Update**: State transitions for tick events, collisions, input handling
+- **View**: Declarative scene graph with 2D orthographic camera
